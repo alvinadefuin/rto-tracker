@@ -6,6 +6,7 @@ import {
   applyMark,
   computeFyStats,
   computeMonthStats,
+  eligibleHalves,
   isEligible,
   isMandated,
   isWeekend,
@@ -128,7 +129,7 @@ export function Calendar({
 
   // Every holiday the month has, annotated only where the day is *still
   // eligible* — that is, where the listed holiday is not actually excluding it.
-  // The statuses that exclude a day are ELIGIBLE_BY_STATUS's business, not this
+  // The statuses that exclude a day are eligibleHalves's business, not this
   // list's: whatever they are, such a day needs no annotation, because it is
   // already out of the pool and saying "you marked leave" would imply it counts.
   // Computed from live `entries`, so a tap updates the annotation on the same tap.
@@ -145,7 +146,11 @@ export function Calendar({
         date,
         name,
         note:
-          entries[date] === "office" ? "(you marked office)" : "(not marked)",
+          entries[date] === "office"
+            ? "(you marked office)"
+            : entries[date] === "half_leave"
+              ? "(you marked half-day leave)"
+              : "(not marked)",
       };
     });
 
@@ -215,9 +220,11 @@ export function Calendar({
           const weekdays = week.filter(
             (d): d is string => d !== null && !isWeekend(d)
           );
-          const eligible = weekdays.filter((d) =>
-            isEligible(d, entries, mandates)
-          ).length;
+          const eligible =
+            weekdays.reduce(
+              (n, d) => n + eligibleHalves(d, entries, mandates),
+              0
+            ) / 2;
           const office = weekdays.filter(
             (d) => isEligible(d, entries, mandates) && entries[d] === "office"
           ).length;
