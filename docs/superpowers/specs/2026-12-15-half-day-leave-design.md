@@ -114,3 +114,8 @@ renders as "0".
 - Half-day office, holiday or training.
 - Choosing what the other half of a half-leave day was.
 - Changing the year's or month's verdict logic beyond the unit.
+
+## Browser check
+
+Verified on localhost by the user on 2026-12-15: marking, clearing and persisting
+half-day leave work as designed.
