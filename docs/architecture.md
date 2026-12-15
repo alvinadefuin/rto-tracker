@@ -57,7 +57,7 @@ parsing of strings — UTC component math only, to avoid timezone drift).
   only. The requirement is computed per month and assessed across the financial year
 - Financial years run Aug–Jul, named for the year they end in (FY2027 = Aug 2026 –
   Jul 2027). Compliance is cumulative within a year and resets at the boundary
-- FY required office days = `Σ(eligible_m × percent_m)` in points (200 to the day), un-rounded —
+- FY required office days = `Σ(halves_m × percent_m)` (eligible half-days × percent) in points (200 to the day), un-rounded —
   no rounding step anywhere. Clearing a year that owes 104.4 still takes 105 whole days,
   since office days are integers; the figure is exact, the boundary is unchanged
 - The FY shown is the one containing the *displayed* month; the clock is read only to

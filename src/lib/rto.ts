@@ -494,8 +494,9 @@ export function computeMonthStats(
   // 6. The financial year is where the fraction is finally settled, and it does
   // not round either — computeFyStats sums these points as they are, so a month
   // that leaves 0.2 unworked is 0.2 owed for the year, not a whole day.
-  // A half-day at p% is p points; POINTS_PER_DAY / 200 is 1, written out so it
-  // stays right if the unit changes.
+  // A half-day at p% is p points; POINTS_PER_DAY / 200 is 1, written out to show
+  // the unit. The unit is not freely tunable: it must keep a half-day at any whole
+  // percent an integer (a multiple of 200) and divide 1000 for formatDays.
   const requiredPoints =
     eligibleHalfDays * targetPercent * (POINTS_PER_DAY / 200);
   const remainingPoints = Math.max(

@@ -195,8 +195,8 @@ migration under the expand-then-contract rule for no gain.
 named for the calendar year it ends in: FY2027 is Aug 2026 – Jul 2027
 (`FY_START_MONTH = 8`). Within a year a surplus settles a shortfall — miss a day in
 February, work an extra in March, and the year is level — and nothing crosses the July
-boundary. `aggregateMonths` owns the per-month loop: it sums `eligibleDays × percent`
-into `weightedEligible`, in **points (200 to the day) and deliberately un-rounded**.
+boundary. `aggregateMonths` owns the per-month loop: it sums each month's `requiredPoints`
+(eligible half-days × percent) into `weightedEligible`, in **points (200 to the day) and deliberately un-rounded**.
 `computeFyStats` adds only the displayed month's own contribution to that already-summed
 baseline and **rounds nothing** — the year holds its requirement in points exactly as the
 month does, and `formatDays` at the display edge is the only place points become days.
