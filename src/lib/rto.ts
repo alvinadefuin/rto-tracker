@@ -1,4 +1,4 @@
-export type DayStatus = "office" | "leave" | "holiday" | "training";
+export type DayStatus = "office" | "leave" | "half_leave" | "holiday" | "training";
 export type Entries = Record<string, DayStatus>; // key: 'YYYY-MM-DD'
 
 export interface WeekStats {
@@ -9,10 +9,10 @@ export interface WeekStats {
 }
 
 export interface MonthStats {
-  eligibleDays: number; // weekdays − mandated − holidays − leaves − training
+  eligibleDays: number; // weekdays − mandated − holidays − leaves − training − ½ per half-leave; may be x.5
   officeDays: number;
   /**
-   * eligibleDays × targetPercent, in integer points and deliberately
+   * Eligible half-days × targetPercent (at this unit), in integer points and deliberately
    * un-rounded. A point is 1/200 of an office day (`POINTS_PER_DAY`), so 13 eligible at 40%
    * is 1040 points — 5.2 days. Points rather than days because `5.2 - 5` is
    * `0.20000000000000018`, which makes a float unreliable at exactly the
@@ -365,35 +365,49 @@ export function monthWeekdays(year: number, month: number): string[] {
 }
 
 /**
- * Whether each status leaves a weekday in the eligible base. A total Record
- * rather than a list of exclusions: a fifth `DayStatus` fails to compile here,
- * where an array — like the chain of `!==` this replaced — would accept it and
- * silently treat it as eligible.
+ * How many half-days of a weekday each status leaves in the eligible base. A
+ * total Record rather than a list of exclusions: a new `DayStatus` fails to
+ * compile here, where an array would accept it and silently treat it as
+ * eligible. Half-days, so the weight is a small integer and the requirement
+ * stays a whole number of points (see POINTS_PER_DAY).
  */
-const ELIGIBLE_BY_STATUS: Record<DayStatus, boolean> = {
-  office: true,
-  leave: false,
-  holiday: false,
-  training: false,
+const ELIGIBLE_HALVES: Record<DayStatus, 0 | 1 | 2> = {
+  office: 2,
+  leave: 0,
+  half_leave: 1,
+  holiday: 0,
+  training: 0,
 };
 
 /**
- * True when a **weekday** counts toward the requirement. Callers filter
- * weekends first. A mandate wins over any recorded status — the exclusion is a
- * property of the mandate, not of what the user tapped. Every other exclusion
- * is ELIGIBLE_BY_STATUS above; an unrecorded weekday is WFH, and stays eligible.
+ * Half-days of a **weekday** that count toward the requirement: 2, 1 or 0.
+ * Callers filter weekends first. A mandate wins over any recorded status — the
+ * exclusion is a property of the mandate, not of what the user tapped. An
+ * unrecorded weekday is WFH, and counts in full.
  *
- * This is the single definition of the eligible-day rule; computeMonthStats and
- * the calendar's per-week badge both defer to it.
+ * This is the single definition of the eligible-day rule; computeMonthStats,
+ * isEligible and the calendar's per-week badge all defer to it.
+ */
+export function eligibleHalves(
+  date: string,
+  entries: Entries,
+  mandates: WfhMandate[]
+): 0 | 1 | 2 {
+  if (isMandated(date, mandates)) return 0;
+  const status = entries[date];
+  return status === undefined ? 2 : ELIGIBLE_HALVES[status];
+}
+
+/**
+ * True when any part of a weekday counts toward the requirement. A half-leave
+ * day is eligible: half of it is still owed.
  */
 export function isEligible(
   date: string,
   entries: Entries,
   mandates: WfhMandate[]
 ): boolean {
-  if (isMandated(date, mandates)) return false;
-  const status = entries[date];
-  return status === undefined || ELIGIBLE_BY_STATUS[status];
+  return eligibleHalves(date, entries, mandates) > 0;
 }
 
 /** A palette selection: a status to write, or `"erase"` to clear a day. */
@@ -415,13 +429,22 @@ export function applyMark(
   return mark;
 }
 
+/** A status as a tap hint names it. */
+const STATUS_WORDS: Record<DayStatus, string> = {
+  office: "office",
+  leave: "leave",
+  half_leave: "half-day leave",
+  holiday: "holiday",
+  training: "training",
+};
+
 /** The closing sentence of a day cell's aria-label: what a tap will do. */
 export function tapHint(current: DayStatus | null, mark: Mark | null): string {
   if (mark === null) return "Pick a mark first.";
   const next = applyMark(current, mark);
   if (next === current) return "Nothing to erase.";
   if (next === null) return "Tap to clear.";
-  return `Tap to mark ${next}.`;
+  return `Tap to mark ${STATUS_WORDS[next]}.`;
 }
 
 export function computeMonthStats(
@@ -439,7 +462,7 @@ export function computeMonthStats(
   // check runs first" invariant left for a later edit to break.
   const mandatedDays = weekdays.filter((d) => isMandated(d, mandates)).length;
 
-  let eligibleDays = 0;
+  let eligibleHalfDays = 0;
   let officeDays = 0;
   const weeks: WeekStats[] = [];
   let current: WeekStats | null = null;
@@ -452,21 +475,29 @@ export function computeMonthStats(
     }
     current.end = date;
 
-    if (!isEligible(date, entries, mandates)) continue;
+    const halves = eligibleHalves(date, entries, mandates);
+    if (halves === 0) continue;
 
-    eligibleDays++;
-    current.eligibleDays++;
+    eligibleHalfDays += halves;
+    // Halves are exact in binary floating point, so this display field never
+    // drifts; no verdict is computed from it.
+    current.eligibleDays += halves / 2;
     if (entries[date] === "office") {
       officeDays++;
       current.officeDays++;
     }
   }
 
+  const eligibleDays = eligibleHalfDays / 2;
+
   // Points, un-rounded: the employer computes 13 × 40% as 5.2 days, not
   // 6. The financial year is where the fraction is finally settled, and it does
   // not round either — computeFyStats sums these points as they are, so a month
   // that leaves 0.2 unworked is 0.2 owed for the year, not a whole day.
-  const requiredPoints = eligibleDays * targetPercent * (POINTS_PER_DAY / 100);
+  // A half-day at p% is p points; POINTS_PER_DAY / 200 is 1, written out so it
+  // stays right if the unit changes.
+  const requiredPoints =
+    eligibleHalfDays * targetPercent * (POINTS_PER_DAY / 200);
   const remainingPoints = Math.max(
     0,
     requiredPoints - officeDays * POINTS_PER_DAY

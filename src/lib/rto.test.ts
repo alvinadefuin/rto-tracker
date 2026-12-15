@@ -19,6 +19,7 @@ import {
   isMandated,
   mandatesOverlap,
   isEligible,
+  eligibleHalves,
   financialYearOf,
   financialYearBounds,
   shiftMonthKey,
@@ -2338,10 +2339,11 @@ describe("applyMark", () => {
     null,
     "office",
     "leave",
+    "half_leave",
     "holiday",
     "training",
   ];
-  const marks: DayStatus[] = ["office", "leave", "holiday", "training"];
+  const marks: DayStatus[] = ["office", "leave", "half_leave", "holiday", "training"];
 
   it("leaves every day unchanged when no mark is selected", () => {
     for (const current of statuses) {
@@ -2380,6 +2382,7 @@ describe("tapHint", () => {
   it("names the status a tap would write", () => {
     expect(tapHint(null, "office")).toBe("Tap to mark office.");
     expect(tapHint("leave", "training")).toBe("Tap to mark training.");
+    expect(tapHint("leave", "half_leave")).toBe("Tap to mark half-day leave.");
   });
 
   it("says clear when the tap would clear", () => {
@@ -2389,5 +2392,84 @@ describe("tapHint", () => {
 
   it("says nothing changes when erasing an empty day", () => {
     expect(tapHint(null, "erase")).toBe("Nothing to erase.");
+  });
+});
+
+// Jan 2026 has 22 weekdays; Tue 6 Jan is a clear weekday.
+describe("half-day leave", () => {
+  const none: WfhMandate[] = [];
+
+  it("weighs half an eligible day", () => {
+    expect(eligibleHalves("2026-01-06", {}, none)).toBe(2);
+    expect(eligibleHalves("2026-01-06", { "2026-01-06": "office" }, none)).toBe(2);
+    expect(
+      eligibleHalves("2026-01-06", { "2026-01-06": "half_leave" }, none)
+    ).toBe(1);
+    expect(eligibleHalves("2026-01-06", { "2026-01-06": "leave" }, none)).toBe(0);
+  });
+
+  it("is still eligible, because half of it is", () => {
+    expect(isEligible("2026-01-06", { "2026-01-06": "half_leave" }, none)).toBe(
+      true
+    );
+  });
+
+  it("removes 0.5 eligible days and 0.2 required days at 40%", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    expect(s.eligibleDays).toBe(21.5);
+    expect(s.requiredPoints).toBe(43 * 40); // 43 half-days × 40
+    expect(formatDays(s.requiredPoints)).toBe("8.6"); // 8.8 − 0.2
+  });
+
+  it("keeps the requirement a whole number of points at an odd target", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" }, 35);
+    expect(Number.isInteger(s.requiredPoints)).toBe(true);
+    expect(s.requiredPoints).toBe(43 * 35);
+    expect(formatDays(s.requiredPoints)).toBe("7.525"); // 21.5 × 35%
+  });
+
+  it("draws the last ring's half-percent share at an odd target", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" }, 35);
+    const m = monthMeter(s);
+    expect(m.slots).toBe(8); // 7.525 rounds up to 8 rings
+    expect(m.partialSlot).toBe(52.5); // 0.525 of the last ring, as a CSS percent
+  });
+
+  it("never counts as office time", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    expect(s.officeDays).toBe(0);
+  });
+
+  it("counts half a day in that week's eligible total", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    const week = s.weeks.find((w) => w.start === "2026-01-05")!;
+    expect(week.eligibleDays).toBe(4.5);
+  });
+
+  it("contributes nothing inside a mandate", () => {
+    const mandate: WfhMandate[] = [{ startDate: "2026-01-06", endDate: "2026-01-06" }];
+    expect(
+      eligibleHalves("2026-01-06", { "2026-01-06": "half_leave" }, mandate)
+    ).toBe(0);
+    const s = computeMonthStats(
+      2026,
+      1,
+      { "2026-01-06": "half_leave" },
+      40,
+      mandate
+    );
+    expect(s.eligibleDays).toBe(21);
+    expect(s.mandatedDays).toBe(1);
+  });
+
+  it("sums exactly across months in the financial year", () => {
+    const entries: Entries = {
+      "2026-08-04": "half_leave",
+      "2026-09-08": "half_leave",
+    };
+    const agg = aggregateMonths(["2026-08", "2026-09"], entries, [], []);
+    // Aug 2026 has 21 weekdays, Sep 2026 has 22: (42 − 1 + 44 − 1) half-days × 40
+    expect(agg.weightedEligible).toBe(84 * 40);
+    expect(formatDays(agg.weightedEligible)).toBe("16.8");
   });
 });
