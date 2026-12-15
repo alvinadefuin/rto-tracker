@@ -43,20 +43,13 @@ const PATHS: Record<Mark, ReactNode> = {
   half_leave: (
     <>
       {/* The leave palm, cut down the middle: half a day of leave. */}
-      <defs>
-        <clipPath id="half-leave-clip">
-          <rect x="0" y="0" width="12.5" height="24" />
-        </clipPath>
-      </defs>
-      <g clipPath="url(#half-leave-clip)">
-        <path
-          className="icon-tint"
-          d="M13 9C10 6.5 6 6.8 3.5 10.5 6.5 8.8 9.8 8.6 13 9zM13 9c2.7-2.3 6-2 8.5 1.5-2.8-1.6-5.7-1.8-8.5-1.5zM13 9c-1-3-3.8-5-7-5 3 .9 5.3 2.7 7 5zM13 9c1-3 3.5-4.8 6.5-4.5-2.8 1-4.9 2.4-6.5 4.5z"
-        />
-        <circle className="icon-tint" cx="12.2" cy="10.5" r=".8" />
-        <path d="M10 21c1.6-3.6 2.7-7.4 3-12" />
-        <path d="M6 21h9" />
-      </g>
+      <path
+        className="icon-tint"
+        d="M13 9C10 6.5 6 6.8 3.5 10.5 6.5 8.8 9.8 8.6 13 9zM13 9c-1-3-3.8-5-7-5 3 .9 5.3 2.7 7 5z"
+      />
+      <circle className="icon-tint" cx="12.2" cy="10.5" r=".8" />
+      <path d="M10 21c1.6-3.6 2.7-7.4 3-12" />
+      <path d="M6 21h6.5" />
       <path d="M12.5 3v18" strokeDasharray="1.5 2" />
     </>
   ),
