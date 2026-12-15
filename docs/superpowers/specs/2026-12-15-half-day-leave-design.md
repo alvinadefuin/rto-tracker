@@ -1,7 +1,7 @@
 # Half-day leave
 
 **Date:** 2026-12-15
-**Status:** approved, not implemented
+**Status:** implemented
 
 ## Why
 
@@ -59,8 +59,7 @@ const ELIGIBLE_HALVES: Record<DayStatus, 0 | 1 | 2> = {
 An unrecorded weekday (WFH) weighs 2; a mandated day weighs 0 regardless of
 status. A new `eligibleHalves(date, entries, mandates)` returns the weight and
 is the single definition of the rule. `isEligible` stays, defined as
-`eligibleHalves(...) > 0`, so the week badge and the holiday footnote keep
-their meaning: a half-leave day is still partly eligible.
+`eligibleHalves(...) > 0`. The week badge sums `eligibleHalves` instead, so a half-leave day counts as 0.5, and the holiday footnote labels a half-leave holiday "(you marked half-day leave)".
 
 **The points unit doubles.** `POINTS_PER_DAY = 200` replaces every literal
 `100` that means "one day" (`formatDays`, `computeMonthStats`, `monthMeter`,
@@ -78,6 +77,7 @@ output scale) stay.
 `MonthStats.eligibleDays` and `WeekStats.eligibleDays` become `halves / 2` and
 may be `x.5`. Halves are exact in binary floating point, and no verdict is
 computed from these fields; they are display and `achievedPercent` input only.
+`achievedPercent` itself is computed in integers over half-days.
 
 **`formatDays` divides by 200 and prints exactly.** At an even target the
 output is unchanged (880 points at the old unit, 1760 at the new, both "8.8").
@@ -91,7 +91,8 @@ renders as "0".
   coconut palm cut vertically in half, in the `leave` colour token, drawn as
   inline SVG like the other marks.
 - A half-leave cell shows that icon; its label and aria text read
-  "Half-day leave". Tapping it again under the same mark clears it, as with
+  "Half-day leave". The palette button's accessible name is "Half-day leave",
+  and the half icon is drawn without a clip path. Tapping it again under the same mark clears it, as with
   every mark (`applyMark` needs no change beyond the type).
 - Stats copy needs no change; "21.5 eligible days" reads correctly.
 

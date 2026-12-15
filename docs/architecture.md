@@ -39,14 +39,17 @@ All in `src/lib/rto.ts` as pure functions over `YYYY-MM-DD` strings (no Date
 parsing of strings — UTC component math only, to avoid timezone drift).
 
 - Eligible working days in a month =
-  weekdays − mandated WFH − holidays − leaves − training
+  weekdays − mandated WFH − holidays − leaves − training − ½ per half-day leave
+  (a `half_leave` day weighs one half-day and never counts as office time; the other
+  half is WFH)
 - Mandated WFH days come from `wfh_mandates` day ranges, not from `day_entries`, and
   take precedence over any recorded status
 - Imported public holidays need no rule of their own: the nationwide ones are `holiday` rows
   in `day_entries`, already out of the eligible pool, and a tap overwrites them. `ph_holidays`
   is display-only and no rule reads it
-- Required office days = `eligible × targetPercent` in integer percent-points,
-  **un-rounded** — 13 eligible at 40% is 520 points, i.e. 5.2 days. `targetPercent`
+- Required office days = eligible half-days × `targetPercent`, in integer points at
+  `POINTS_PER_DAY` = 200 to the day, **un-rounded** — 13 eligible at 40% is 1040
+  points, i.e. 5.2 days. `targetPercent`
   comes from `rto_targets` for that month, defaulting to 40. Neither the month nor
   the financial year rounds (see below)
 - RTO % = office ÷ eligible (0 when eligible is 0)
@@ -54,7 +57,7 @@ parsing of strings — UTC component math only, to avoid timezone drift).
   only. The requirement is computed per month and assessed across the financial year
 - Financial years run Aug–Jul, named for the year they end in (FY2027 = Aug 2026 –
   Jul 2027). Compliance is cumulative within a year and resets at the boundary
-- FY required office days = `Σ(eligible_m × percent_m)` in percent-points, un-rounded —
+- FY required office days = `Σ(eligible_m × percent_m)` in points (200 to the day), un-rounded —
   no rounding step anywhere. Clearing a year that owes 104.4 still takes 105 whole days,
   since office days are integers; the figure is exact, the boundary is unchanged
 - The FY shown is the one containing the *displayed* month; the clock is read only to
