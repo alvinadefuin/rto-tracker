@@ -2462,6 +2462,17 @@ describe("half-day leave", () => {
     expect(s.mandatedDays).toBe(1);
   });
 
+  it("reports achieved percent and remaining points against a half-day base", () => {
+    const entries: Entries = { "2026-01-06": "half_leave" };
+    for (const d of ["05", "07", "08", "09", "12", "13", "14", "15", "16"]) {
+      entries[`2026-01-${d}`] = "office";
+    }
+    const s = computeMonthStats(2026, 1, entries);
+    expect(s.officeDays).toBe(9);
+    expect(s.achievedPercent).toBe(42); // round(9 / 21.5 × 100)
+    expect(s.remainingPoints).toBe(0); // 1800 stamped against 1720 owed
+  });
+
   it("sums exactly across months in the financial year", () => {
     const entries: Entries = {
       "2026-08-04": "half_leave",

@@ -12,7 +12,7 @@ export interface MonthStats {
   eligibleDays: number; // weekdays − mandated − holidays − leaves − training − ½ per half-leave; may be x.5
   officeDays: number;
   /**
-   * Eligible half-days × targetPercent (at this unit), in integer points and deliberately
+   * Eligible half-days × targetPercent × (POINTS_PER_DAY / 200), in integer points and deliberately
    * un-rounded. A point is 1/200 of an office day (`POINTS_PER_DAY`), so 13 eligible at 40%
    * is 1040 points — 5.2 days. Points rather than days because `5.2 - 5` is
    * `0.20000000000000018`, which makes a float unreliable at exactly the
@@ -509,7 +509,10 @@ export function computeMonthStats(
     remainingPoints,
     targetPercent,
     achievedPercent:
-      eligibleDays === 0 ? 0 : Math.round((officeDays / eligibleDays) * 100),
+      // Office days and half-days are both integers: 2 halves per day × 100%.
+      eligibleHalfDays === 0
+        ? 0
+        : Math.round((officeDays * 2 * 100) / eligibleHalfDays),
     mandatedDays,
     weeks,
   };
