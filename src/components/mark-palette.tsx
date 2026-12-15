@@ -1,11 +1,12 @@
 import type { Mark } from "@/lib/rto";
 import { MARK_TEXT, MarkIcon } from "@/components/status-icons";
 
-const MARKS: Mark[] = ["office", "leave", "holiday", "training", "erase"];
+const MARKS: Mark[] = ["office", "leave", "half_leave", "holiday", "training", "erase"];
 
 const MARK_LABEL: Record<Mark, string> = {
   office: "Office",
   leave: "Leave",
+  half_leave: "½ Leave",
   holiday: "Holiday",
   training: "Training",
   erase: "Erase",
@@ -17,6 +18,7 @@ const MARK_LABEL: Record<Mark, string> = {
 const MARK_ACTIVE: Record<Mark, string> = {
   office: "border-stamp bg-stamp/10",
   leave: "border-leave bg-leave/10",
+  half_leave: "border-leave bg-leave/10",
   holiday: "border-holiday bg-holiday/10",
   training: "border-training bg-training/10",
   erase: "border-ink bg-ink/5",

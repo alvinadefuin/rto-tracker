@@ -25,6 +25,7 @@ const STATUS_LABEL: Record<DayStatus | "wfh", string> = {
   wfh: "Work from home",
   office: "Office",
   leave: "Leave",
+  half_leave: "Half-day leave",
   holiday: "Holiday",
   training: "Training",
 };

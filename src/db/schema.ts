@@ -90,6 +90,7 @@ export const dayStatusEnum = pgEnum("day_status", [
   "leave",
   "holiday",
   "training",
+  "half_leave",
 ]);
 
 export const dayEntries = pgTable(
