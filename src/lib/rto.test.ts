@@ -945,7 +945,7 @@ describe("fyWindowStart", () => {
 });
 
 describe("computeFyStats", () => {
-  // Aug + Sep 2026 fully eligible at 40%: (21 + 22) * 40 * 2 = 3440 percent-points.
+  // Aug + Sep 2026 fully eligible at 40%: (21 + 22) * 40 * 2 = 3440 points.
   const PRIOR_AUG_SEP: MonthsAggregate = {
     officeDays: 23,
     weightedEligible: 3440,
@@ -977,7 +977,7 @@ describe("computeFyStats", () => {
   it("keeps the FY total un-rounded, never summing per-month round-ups", () => {
     const october = computeMonthStats(2026, 10, OCT_OFFICE, 40);
     const fy = computeFyStats("2026-10", baseline(PRIOR_AUG_SEP), october);
-    // 3440 + 22*40*2 = 5200 percent-points -> exactly 26 days, held as points.
+    // 3440 + 22*40*2 = 5200 points -> exactly 26 days, held as points.
     expect(fy.cumulativeRequiredPoints).toBe(5200);
     // Summing monthly ceils would owe 27: ceil(8.4)+ceil(8.8)+ceil(8.8).
     const monthlySum =
@@ -1720,7 +1720,7 @@ describe("formatDays", () => {
 
 // The employer's own worked example, from the Aug 2026 RTO email:
 // 21 weekdays − 2 holidays − 6 mandated = 13 eligible; 13 × 40% = 5.2.
-describe("computeMonthStats in percent-points", () => {
+describe("computeMonthStats in points", () => {
   const mandate: WfhMandate[] = [
     // Wed–19 Aug: 6 weekdays, and clear of both holidays below — a mandate
     // that swallowed the 21st would make it one mandated day, not one of each.

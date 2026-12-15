@@ -12,7 +12,7 @@ export interface MonthStats {
   eligibleDays: number; // weekdays − mandated − holidays − leaves − training
   officeDays: number;
   /**
-   * eligibleDays × targetPercent, in integer percent-points and deliberately
+   * eligibleDays × targetPercent, in integer points and deliberately
    * un-rounded. A point is 1/200 of an office day (`POINTS_PER_DAY`), so 13 eligible at 40%
    * is 1040 points — 5.2 days. Points rather than days because `5.2 - 5` is
    * `0.20000000000000018`, which makes a float unreliable at exactly the
@@ -42,6 +42,7 @@ export const DEFAULT_RTO_PERCENT = 40;
  * one eligible half-day at p% is p points, one eligible full day is 2p, and
  * one office day is 200. Every literal "one day" in the arithmetic is this
  * constant; a bare 100 in this file means "whole percent", never "one day".
+ * formatDays relies on POINTS_PER_DAY dividing 1000.
  */
 export const POINTS_PER_DAY = 200;
 
@@ -461,7 +462,7 @@ export function computeMonthStats(
     }
   }
 
-  // Percent-points, un-rounded: the employer computes 13 × 40% as 5.2 days, not
+  // Points, un-rounded: the employer computes 13 × 40% as 5.2 days, not
   // 6. The financial year is where the fraction is finally settled, and it does
   // not round either — computeFyStats sums these points as they are, so a month
   // that leaves 0.2 unworked is 0.2 owed for the year, not a whole day.
@@ -558,7 +559,7 @@ export function coveredNote(meter: MonthMeter): string | null {
 export interface MonthsAggregate {
   officeDays: number;
   /**
-   * Σ of each month's `requiredPoints` across the months, in percent-points and
+   * Σ of each month's `requiredPoints` across the months, in points and
    * deliberately **un-rounded**. Nothing downstream rounds it either — ADR 0007
    * removed the year's single `ceil`, so these points reach `formatDays`
    * exactly as summed. Summing per-month round-ups instead would bill a
@@ -649,7 +650,7 @@ export interface FyStats {
    */
   cumulativeOffice: number;
   /**
-   * Σ of each counted month's `requiredPoints`, in integer percent-points and
+   * Σ of each counted month's `requiredPoints`, in integer points and
    * **never rounded**. The year holds its requirement exactly as the month
    * does; `formatDays` at the display edge is the only place it becomes days.
    */
@@ -680,7 +681,7 @@ export interface FyStats {
  * from the caller: they are a function of it, and a caller that passed both
  * could pass a July with another year's bounds and get isFinalMonth: false.
  *
- * Nothing here rounds. Prior months contribute un-rounded percent-points, the
+ * Nothing here rounds. Prior months contribute un-rounded points, the
  * displayed month adds its own, and the total stays in points all the way to
  * the screen — so a month that left 0.2 unworked is reported as 0.2 owed for
  * the year rather than as a whole day (ADR 0007). Every field is derived from
@@ -699,7 +700,8 @@ export function computeFyStats(
   const cumulativeOffice = baseline.prior.officeDays + monthStats.officeDays;
   const cumulativeRequiredPoints =
     baseline.prior.weightedEligible + monthStats.requiredPoints;
-  const balancePoints = cumulativeOffice * POINTS_PER_DAY - cumulativeRequiredPoints;
+  const balancePoints =
+    cumulativeOffice * POINTS_PER_DAY - cumulativeRequiredPoints;
   return {
     fy,
     fyStartMonth,
@@ -715,7 +717,7 @@ export function computeFyStats(
 }
 
 /**
- * The year's balance before the displayed month, in percent-points: the
+ * The year's balance before the displayed month, in points: the
  * displayed month's own contribution taken back out of `balancePoints`. It
  * equals `prior.officeDays × POINTS_PER_DAY − prior.weightedEligible` from the baseline,
  * derived from what `Stats` already receives so no prop is added for it.
@@ -753,7 +755,7 @@ export function priorBalancePoints(fy: FyStats, month: MonthStats): number {
  * `× POINTS_PER_DAY × 100` to keep the algebra legible: days to
  * points, then points to percent. The floor cannot be off by one at these
  * magnitudes — the numerator is at most ~5.2e6, so a non-integral quotient sits
- * at least `1/P ≈ 4e-5` from an integer, orders of magnitude above double
+ * at least `1/P ≈ 2e-5` from an integer, orders of magnitude above double
  * epsilon.
  */
 export function fyFillPercent(fy: FyStats): number {
@@ -768,7 +770,7 @@ export function fyFillPercent(fy: FyStats): number {
 }
 
 /**
- * Percent-points as a counted noun: `200` → "1 day", `40` → "0.2 days",
+ * Points as a counted noun: `200` → "1 day", `40` → "0.2 days",
  * `500` → "2.5 days".
  *
  * Replaces the whole-number `plural` this file used to carry. Every quantity it
