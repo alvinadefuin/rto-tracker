@@ -103,12 +103,10 @@ reasons about calendar days, never instants. `src/lib/rto.ts` does UTC component
 `date` column or a local-time parse reintroduces off-by-one bugs across the whole app.
 
 **Absence of a row on a weekday means WFH.** There is no `wfh` status; the enum is
-`office | leave | holiday | training`. Weekends are never stored, and `setDayStatus`
+`office | leave | half_leave | holiday | training`. Weekends are never stored, and `setDayStatus`
 rejects them. Cycling a day back to WFH deletes the row.
 
-Eligible days = weekdays − mandated − holidays − leaves − training. Required =
-`eligible × targetPercent` in **integer percent-points**, held un-rounded:
-22 eligible at 40% is 880 points, i.e. 8.8 days, not 9. The employer states the
+Eligible days = weekdays − mandated − holidays − leaves − training − ½ per half-day leave. Required = eligible half-days × `targetPercent`, in **integer points at `POINTS_PER_DAY` = 200 to the day**, held un-rounded: 22 eligible at 40% is 1760 points, i.e. 8.8 days, not 9. A point is a half-percent of a day so a half-day at an odd target is still whole. The employer states the
 month this way, and the fraction settles across the financial year rather than
 buying a whole office day every month. `MonthStats` carries the requirement
 **only** as `requiredPoints` and `remainingPoints`; there is no day-valued
@@ -136,6 +134,8 @@ month keys. Overlaps are rejected in `mandate-actions.ts`. A mandate wins over a
 rendered (faded, as a record) but excluded from `officeDays` — which is what keeps
 `officeDays ≤ eligibleDays` and `achievedPercent ≤ 100`. `MonthStats.mandatedDays` exists
 because `eligibleDays === 0` now has two causes and the copy differs between them.
+
+**Half-day leave is a status, not a fraction.** `half_leave` weighs one half-day in `ELIGIBLE_HALVES`; `eligibleHalves()` is the single eligibility rule and `isEligible` is `eligibleHalves > 0`. The other half is always WFH: a half-leave day never counts as office time. `MonthStats.eligibleDays` may be `x.5`, which is exact in floating point and never compared.
 
 **Imported public holidays are ordinary `day_entries` rows.** `importHolidays` in
 `src/app/holiday-actions.ts` reads Google's public Philippine holiday ICS feed and writes
@@ -184,7 +184,7 @@ tentative date does not accumulate a stale row beside the new one.
 
 The footnote lists every holiday the month has, annotating an entry only where the day is
 **still eligible** — `isEligible` already excludes mandated days and every status
-`ELIGIBLE_BY_STATUS` marks false, so annotating one of those would imply it counts when it
+`ELIGIBLE_HALVES` weighs zero, so annotating one of those would imply it counts when it
 does not.
 
 `day_entries.note` is still written and now has no reader. It records which rows the import
@@ -195,15 +195,15 @@ migration under the expand-then-contract rule for no gain.
 named for the calendar year it ends in: FY2027 is Aug 2026 – Jul 2027
 (`FY_START_MONTH = 8`). Within a year a surplus settles a shortfall — miss a day in
 February, work an extra in March, and the year is level — and nothing crosses the July
-boundary. `aggregateMonths` owns the per-month loop: it sums `eligibleDays × percent`
-into `weightedEligible`, in **percent-points and deliberately un-rounded**.
+boundary. `aggregateMonths` owns the per-month loop: it sums each month's `requiredPoints`
+(eligible half-days × percent) into `weightedEligible`, in **points (200 to the day) and deliberately un-rounded**.
 `computeFyStats` adds only the displayed month's own contribution to that already-summed
 baseline and **rounds nothing** — the year holds its requirement in points exactly as the
 month does, and `formatDays` at the display edge is the only place points become days.
 Rounding per month instead costs about six office days a year, so never round a month's
 `requiredPoints` to whole days and sum those. Dropping the year's `ceil` (ADR 0007)
-moved no verdict boundary: for an integer day count, `office × 100 ≥ P` iff
-`office ≥ ceil(P / 100)`, so a year owing 104.4 still takes 105 whole days to clear —
+moved no verdict boundary: for an integer day count, `office × 200 ≥ P` iff
+`office ≥ ceil(P / 200)`, so a year owing 104.4 still takes 105 whole days to clear —
 only the reported magnitude got finer, and the level/ahead split moved with it: a whole
 day stamped against a fractional requirement now reads as a small surplus where it used
 to read as exactly level. `fyCarryNote` is the one sentence that says so.

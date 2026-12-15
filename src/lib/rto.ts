@@ -1,4 +1,4 @@
-export type DayStatus = "office" | "leave" | "holiday" | "training";
+export type DayStatus = "office" | "leave" | "half_leave" | "holiday" | "training";
 export type Entries = Record<string, DayStatus>; // key: 'YYYY-MM-DD'
 
 export interface WeekStats {
@@ -9,19 +9,19 @@ export interface WeekStats {
 }
 
 export interface MonthStats {
-  eligibleDays: number; // weekdays − mandated − holidays − leaves − training
+  eligibleDays: number; // weekdays − mandated − holidays − leaves − training − ½ per half-leave; may be x.5
   officeDays: number;
   /**
-   * eligibleDays × targetPercent, in integer percent-points and deliberately
-   * un-rounded. A point is a hundredth of an office day, so 13 eligible at 40%
-   * is 520 points — 5.2 days. Points rather than days because `5.2 - 5` is
+   * Eligible half-days × targetPercent × (POINTS_PER_DAY / 200), in integer points and deliberately
+   * un-rounded. A point is 1/200 of an office day (`POINTS_PER_DAY`), so 13 eligible at 40%
+   * is 1040 points — 5.2 days. Points rather than days because `5.2 - 5` is
    * `0.20000000000000018`, which makes a float unreliable at exactly the
    * boundary the target-met test exists to detect. `formatDays` is the only
    * way one of these becomes a rendered string.
    */
   requiredPoints: number;
   /**
-   * max(0, requiredPoints − officeDays × 100). Exact, so `=== 0` *is* the
+   * max(0, requiredPoints − officeDays × POINTS_PER_DAY). Exact, so `=== 0` *is* the
    * target-met test. Neither the month nor the year rounds: the FY sums these
    * points as they are, and `formatDays` at the display edge is the only place
    * points become days.
@@ -35,6 +35,16 @@ export interface MonthStats {
 
 /** Whole percent required when no configured period covers a month. */
 export const DEFAULT_RTO_PERCENT = 40;
+
+/**
+ * Points in one office day. A point is a half-percent of a day so that a
+ * half-day at any whole-percent target is still a whole number of points:
+ * one eligible half-day at p% is p points, one eligible full day is 2p, and
+ * one office day is 200. Every literal "one day" in the arithmetic is this
+ * constant; a bare 100 in this file means "whole percent", never "one day".
+ * formatDays relies on POINTS_PER_DAY dividing 1000.
+ */
+export const POINTS_PER_DAY = 200;
 
 /**
  * Stand-in for "no end month". Same fixed width as a real YYYY-MM key, so
@@ -276,22 +286,25 @@ export function formatMandateRange(mandate: WfhMandate): string {
 }
 
 /**
- * Percent-points as a readable day count: 520 → "5.2", 800 → "8", 429 → "4.29".
+ * Points as a readable day count: 1040 → "5.2", 1600 → "8", 858 → "4.29",
+ * 35 → "0.175".
  *
- * Takes points rather than a fractional day deliberately. `targetPercent` and
- * `eligibleDays` are both whole, so points/100 is exact to two decimals — no
- * float is ever formatted, the one division is truncated on the spot, and no
- * rounding decision is hidden in here.
+ * Takes points rather than a fractional day deliberately. Points are integers
+ * and a day is POINTS_PER_DAY (200) of them, so the fraction is a whole number
+ * of thousandths (`rem × 5`), never a float. At an even target the output has
+ * at most two decimals, as before; an odd target with a half-day can need a
+ * third ("0.175"), which is printed exactly rather than rounded so a non-zero
+ * remainder can never render as "0".
  *
- * `points` is a non-negative integer: both factors are whole, and shortfalls are
- * clamped at zero before they reach here. Negative or fractional input produces
- * a malformed string rather than throwing.
+ * `points` is a non-negative integer; shortfalls are clamped at zero before
+ * they reach here. Negative or fractional input produces a malformed string
+ * rather than throwing.
  */
 export function formatDays(points: number): string {
-  const whole = Math.trunc(points / 100);
-  const frac = points % 100;
-  if (frac === 0) return String(whole);
-  return `${whole}.${String(frac).padStart(2, "0").replace(/0$/, "")}`;
+  const whole = Math.trunc(points / POINTS_PER_DAY);
+  const thousandths = (points % POINTS_PER_DAY) * (1000 / POINTS_PER_DAY);
+  if (thousandths === 0) return String(whole);
+  return `${whole}.${String(thousandths).padStart(3, "0").replace(/0+$/, "")}`;
 }
 
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -352,35 +365,49 @@ export function monthWeekdays(year: number, month: number): string[] {
 }
 
 /**
- * Whether each status leaves a weekday in the eligible base. A total Record
- * rather than a list of exclusions: a fifth `DayStatus` fails to compile here,
- * where an array — like the chain of `!==` this replaced — would accept it and
- * silently treat it as eligible.
+ * How many half-days of a weekday each status leaves in the eligible base. A
+ * total Record rather than a list of exclusions: a new `DayStatus` fails to
+ * compile here, where an array would accept it and silently treat it as
+ * eligible. Half-days, so the weight is a small integer and the requirement
+ * stays a whole number of points (see POINTS_PER_DAY).
  */
-const ELIGIBLE_BY_STATUS: Record<DayStatus, boolean> = {
-  office: true,
-  leave: false,
-  holiday: false,
-  training: false,
+const ELIGIBLE_HALVES: Record<DayStatus, 0 | 1 | 2> = {
+  office: 2,
+  leave: 0,
+  half_leave: 1,
+  holiday: 0,
+  training: 0,
 };
 
 /**
- * True when a **weekday** counts toward the requirement. Callers filter
- * weekends first. A mandate wins over any recorded status — the exclusion is a
- * property of the mandate, not of what the user tapped. Every other exclusion
- * is ELIGIBLE_BY_STATUS above; an unrecorded weekday is WFH, and stays eligible.
+ * Half-days of a **weekday** that count toward the requirement: 2, 1 or 0.
+ * Callers filter weekends first. A mandate wins over any recorded status — the
+ * exclusion is a property of the mandate, not of what the user tapped. An
+ * unrecorded weekday is WFH, and counts in full.
  *
- * This is the single definition of the eligible-day rule; computeMonthStats and
- * the calendar's per-week badge both defer to it.
+ * This is the single definition of the eligible-day rule; computeMonthStats,
+ * isEligible and the calendar's per-week badge all defer to it.
+ */
+export function eligibleHalves(
+  date: string,
+  entries: Entries,
+  mandates: WfhMandate[]
+): 0 | 1 | 2 {
+  if (isMandated(date, mandates)) return 0;
+  const status = entries[date];
+  return status === undefined ? 2 : ELIGIBLE_HALVES[status];
+}
+
+/**
+ * True when any part of a weekday counts toward the requirement. A half-leave
+ * day is eligible: half of it is still owed.
  */
 export function isEligible(
   date: string,
   entries: Entries,
   mandates: WfhMandate[]
 ): boolean {
-  if (isMandated(date, mandates)) return false;
-  const status = entries[date];
-  return status === undefined || ELIGIBLE_BY_STATUS[status];
+  return eligibleHalves(date, entries, mandates) > 0;
 }
 
 /** A palette selection: a status to write, or `"erase"` to clear a day. */
@@ -402,13 +429,22 @@ export function applyMark(
   return mark;
 }
 
+/** A status as a tap hint names it. */
+const STATUS_WORDS: Record<DayStatus, string> = {
+  office: "office",
+  leave: "leave",
+  half_leave: "half-day leave",
+  holiday: "holiday",
+  training: "training",
+};
+
 /** The closing sentence of a day cell's aria-label: what a tap will do. */
 export function tapHint(current: DayStatus | null, mark: Mark | null): string {
   if (mark === null) return "Pick a mark first.";
   const next = applyMark(current, mark);
   if (next === current) return "Nothing to erase.";
   if (next === null) return "Tap to clear.";
-  return `Tap to mark ${next}.`;
+  return `Tap to mark ${STATUS_WORDS[next]}.`;
 }
 
 export function computeMonthStats(
@@ -426,7 +462,7 @@ export function computeMonthStats(
   // check runs first" invariant left for a later edit to break.
   const mandatedDays = weekdays.filter((d) => isMandated(d, mandates)).length;
 
-  let eligibleDays = 0;
+  let eligibleHalfDays = 0;
   let officeDays = 0;
   const weeks: WeekStats[] = [];
   let current: WeekStats | null = null;
@@ -439,22 +475,34 @@ export function computeMonthStats(
     }
     current.end = date;
 
-    if (!isEligible(date, entries, mandates)) continue;
+    const halves = eligibleHalves(date, entries, mandates);
+    if (halves === 0) continue;
 
-    eligibleDays++;
-    current.eligibleDays++;
+    eligibleHalfDays += halves;
+    // Halves are exact in binary floating point, so this display field never
+    // drifts; no verdict is computed from it.
+    current.eligibleDays += halves / 2;
     if (entries[date] === "office") {
       officeDays++;
       current.officeDays++;
     }
   }
 
-  // Percent-points, un-rounded: the employer computes 13 × 40% as 5.2 days, not
+  const eligibleDays = eligibleHalfDays / 2;
+
+  // Points, un-rounded: the employer computes 13 × 40% as 5.2 days, not
   // 6. The financial year is where the fraction is finally settled, and it does
   // not round either — computeFyStats sums these points as they are, so a month
   // that leaves 0.2 unworked is 0.2 owed for the year, not a whole day.
-  const requiredPoints = eligibleDays * targetPercent;
-  const remainingPoints = Math.max(0, requiredPoints - officeDays * 100);
+  // A half-day at p% is p points; POINTS_PER_DAY / 200 is 1, written out to show
+  // the unit. The unit is not freely tunable: it must keep a half-day at any whole
+  // percent an integer (a multiple of 200) and divide 1000 for formatDays.
+  const requiredPoints =
+    eligibleHalfDays * targetPercent * (POINTS_PER_DAY / 200);
+  const remainingPoints = Math.max(
+    0,
+    requiredPoints - officeDays * POINTS_PER_DAY
+  );
   return {
     eligibleDays,
     officeDays,
@@ -462,7 +510,10 @@ export function computeMonthStats(
     remainingPoints,
     targetPercent,
     achievedPercent:
-      eligibleDays === 0 ? 0 : Math.round((officeDays / eligibleDays) * 100),
+      // Office days and half-days are both integers: 2 halves per day × 100%.
+      eligibleHalfDays === 0
+        ? 0
+        : Math.round((officeDays * 2 * 100) / eligibleHalfDays),
     mandatedDays,
     weeks,
   };
@@ -471,7 +522,7 @@ export function computeMonthStats(
 /** The five numbers the month's stamp-card meter is drawn from. */
 export interface MonthMeter {
   slots: number; // whole rings; the requirement rounded up
-  partialSlot: number; // 0..99 — the last ring's worth, 0 when the requirement is whole
+  partialSlot: number; // percent of one ring, 0..99.5 — the last ring's worth; 0 when the requirement is whole
   filled: number; // rings stamped
   extra: number; // whole rings of surplus past the row
   covered: number; // rings at the row's right end the year's prior surplus settles
@@ -493,12 +544,12 @@ export interface MonthMeter {
  * `extra` counts whole rings past the row, not the exact surplus. Since
  * `slots` rounds the requirement up, that can never overstate what the year
  * will grant: a month over-served by 1.8 days reports +1, and the year settles
- * the rest. Do not "fix" it into formatDays(officeDays * 100 − requiredPoints).
+ * the rest. Do not "fix" it into formatDays(officeDays * POINTS_PER_DAY − requiredPoints).
  *
  * `covered` is how many rings, counted from the right, a surplus banked in the
  * year's earlier months already settles: the row minus the whole stamps this
  * month still needs for the year to stay level. It is not
- * floor(priorBalancePoints / 100) — that would leave a 0.8 surplus unable to
+ * floor(priorBalancePoints / POINTS_PER_DAY) — that would leave a 0.8 surplus unable to
  * cover the 0.8 ring it exactly pays for. Computed this way, with a prior
  * balance ≥ 0, `filled + covered ≥ slots` holds exactly when the year owes
  * nothing, which is when MonthBlock's owedForYear greys "to go". The outer
@@ -510,13 +561,13 @@ export function monthMeter(
   priorBalance = 0
 ): MonthMeter {
   const { requiredPoints, officeDays } = stats;
-  const slots = Math.ceil(requiredPoints / 100);
+  const slots = Math.ceil(requiredPoints / POINTS_PER_DAY);
   const stillNeeded = Math.ceil(
-    Math.max(0, requiredPoints - priorBalance) / 100
+    Math.max(0, requiredPoints - priorBalance) / POINTS_PER_DAY
   );
   return {
     slots,
-    partialSlot: requiredPoints % 100,
+    partialSlot: ((requiredPoints % POINTS_PER_DAY) * 100) / POINTS_PER_DAY,
     filled: Math.min(officeDays, slots),
     extra: Math.max(0, officeDays - slots),
     covered: Math.max(0, slots - stillNeeded),
@@ -543,7 +594,7 @@ export function coveredNote(meter: MonthMeter): string | null {
 export interface MonthsAggregate {
   officeDays: number;
   /**
-   * Σ of each month's `requiredPoints` across the months, in percent-points and
+   * Σ of each month's `requiredPoints` across the months, in points and
    * deliberately **un-rounded**. Nothing downstream rounds it either — ADR 0007
    * removed the year's single `ceil`, so these points reach `formatDays`
    * exactly as summed. Summing per-month round-ups instead would bill a
@@ -634,13 +685,13 @@ export interface FyStats {
    */
   cumulativeOffice: number;
   /**
-   * Σ of each counted month's `requiredPoints`, in integer percent-points and
+   * Σ of each counted month's `requiredPoints`, in integer points and
    * **never rounded**. The year holds its requirement exactly as the month
    * does; `formatDays` at the display edge is the only place it becomes days.
    */
   cumulativeRequiredPoints: number;
   /**
-   * cumulativeOffice × 100 − cumulativeRequiredPoints. Negative means days are
+   * cumulativeOffice × POINTS_PER_DAY − cumulativeRequiredPoints. Negative means days are
    * owed. Both operands are integers, so `=== 0` *is* the level test — the same
    * reason MonthStats holds points rather than a fractional day.
    */
@@ -648,7 +699,7 @@ export interface FyStats {
   /**
    * max(0, −balancePoints). Its sign test is exactly what it was before the
    * year stopped rounding: for an integer day count,
-   * `cumulativeOffice × 100 < P` iff `cumulativeOffice < ceil(P / 100)`. So
+   * `cumulativeOffice × POINTS_PER_DAY < P` iff `cumulativeOffice < ceil(P / POINTS_PER_DAY)`. So
    * every boolean keyed off "is the year owed" — `owedForYear` in stats.tsx
    * above all — kept its behaviour; only the magnitude reported got finer, and
    * the level/ahead split moved with it: a whole day stamped against a
@@ -665,7 +716,7 @@ export interface FyStats {
  * from the caller: they are a function of it, and a caller that passed both
  * could pass a July with another year's bounds and get isFinalMonth: false.
  *
- * Nothing here rounds. Prior months contribute un-rounded percent-points, the
+ * Nothing here rounds. Prior months contribute un-rounded points, the
  * displayed month adds its own, and the total stays in points all the way to
  * the screen — so a month that left 0.2 unworked is reported as 0.2 owed for
  * the year rather than as a whole day (ADR 0007). Every field is derived from
@@ -684,7 +735,8 @@ export function computeFyStats(
   const cumulativeOffice = baseline.prior.officeDays + monthStats.officeDays;
   const cumulativeRequiredPoints =
     baseline.prior.weightedEligible + monthStats.requiredPoints;
-  const balancePoints = cumulativeOffice * 100 - cumulativeRequiredPoints;
+  const balancePoints =
+    cumulativeOffice * POINTS_PER_DAY - cumulativeRequiredPoints;
   return {
     fy,
     fyStartMonth,
@@ -700,15 +752,18 @@ export function computeFyStats(
 }
 
 /**
- * The year's balance before the displayed month, in percent-points: the
+ * The year's balance before the displayed month, in points: the
  * displayed month's own contribution taken back out of `balancePoints`. It
- * equals `prior.officeDays × 100 − prior.weightedEligible` from the baseline,
+ * equals `prior.officeDays × POINTS_PER_DAY − prior.weightedEligible` from the baseline,
  * derived from what `Stats` already receives so no prop is added for it.
  * Stamping the displayed month moves both terms equally, so it is fixed for the
  * month — the covered rings it drives never shift under a tap.
  */
 export function priorBalancePoints(fy: FyStats, month: MonthStats): number {
-  return fy.balancePoints - (month.officeDays * 100 - month.requiredPoints);
+  return (
+    fy.balancePoints -
+    (month.officeDays * POINTS_PER_DAY - month.requiredPoints)
+  );
 }
 
 /**
@@ -732,32 +787,35 @@ export function priorBalancePoints(fy: FyStats, month: MonthStats): number {
  * sub-day surplus — 20 stamped against 19.8 owed — computes 101, where the old
  * `ceil` produced exactly 100.
  *
- * `× 100 × 100` rather than `× 10000` to keep the algebra legible: days to
+ * `× POINTS_PER_DAY × 100` to keep the algebra legible: days to
  * points, then points to percent. The floor cannot be off by one at these
- * magnitudes — the numerator is at most ~2.6e6, so a non-integral quotient sits
- * at least `1/P ≈ 4e-5` from an integer, orders of magnitude above double
+ * magnitudes — the numerator is at most ~5.2e6, so a non-integral quotient sits
+ * at least `1/P ≈ 2e-5` from an integer, orders of magnitude above double
  * epsilon.
  */
 export function fyFillPercent(fy: FyStats): number {
   if (fy.cumulativeRequiredPoints === 0) return 100;
   return Math.min(
     100,
-    Math.floor((fy.cumulativeOffice * 100 * 100) / fy.cumulativeRequiredPoints)
+    Math.floor(
+      (fy.cumulativeOffice * POINTS_PER_DAY * 100) /
+        fy.cumulativeRequiredPoints
+    )
   );
 }
 
 /**
- * Percent-points as a counted noun: `100` → "1 day", `20` → "0.2 days",
- * `250` → "2.5 days".
+ * Points as a counted noun: `200` → "1 day", `40` → "0.2 days",
+ * `500` → "2.5 days".
  *
  * Replaces the whole-number `plural` this file used to carry. Every quantity it
- * counts is points now, so the singular is keyed off exactly 100 points rather
+ * counts is points now, so the singular is keyed off exactly POINTS_PER_DAY points rather
  * than off `=== 1`: a 0.2 is plural, and only a whole single day is not. That
  * rule already existed inline in fyVerdict's month-remainder branch; this is
  * the one definition of it.
  */
 const dayCount = (points: number, one: string, many: string) =>
-  `${formatDays(points)} ${points === 100 ? one : many}`;
+  `${formatDays(points)} ${points === POINTS_PER_DAY ? one : many}`;
 
 /**
  * The one sentence saying what the financial year still owes.
@@ -814,7 +872,7 @@ export function fyVerdict(fy: FyStats, monthStats: MonthStats): string {
   // After the surplus branch, deliberately: a 0% target period or a month of
   // leave reaches a zero requirement with days still banked, and the surplus is
   // then the news. Reachable only with balancePoints === 0, since balancePoints
-  // equals cumulativeOffice × 100 when nothing is required — so no branch below
+  // equals cumulativeOffice × POINTS_PER_DAY when nothing is required — so no branch below
   // is shadowed.
   // Worded without naming a cause OR an eligibility count: a mandate, a month of
   // leave, and a 0% period all land here, and the last one has eligible days that

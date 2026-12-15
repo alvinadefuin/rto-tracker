@@ -19,6 +19,7 @@ import {
   isMandated,
   mandatesOverlap,
   isEligible,
+  eligibleHalves,
   financialYearOf,
   financialYearBounds,
   shiftMonthKey,
@@ -31,6 +32,7 @@ import {
   fyVerdict,
   fyCarryNote,
   monthMeter,
+  POINTS_PER_DAY,
   priorBalancePoints,
   coveredNote,
   applyMark,
@@ -69,7 +71,7 @@ describe("computeMonthStats", () => {
     const s = computeMonthStats(2026, 1, {});
     expect(s.eligibleDays).toBe(22);
     expect(s.officeDays).toBe(0);
-    expect(s.requiredPoints).toBe(22 * 40);
+    expect(s.requiredPoints).toBe(22 * 40 * 2);
     expect(formatDays(s.requiredPoints)).toBe("8.8");
     expect(formatDays(s.remainingPoints)).toBe("8.8");
     expect(s.achievedPercent).toBe(0);
@@ -81,7 +83,7 @@ describe("computeMonthStats", () => {
       "2026-01-02": "leave",
     });
     expect(s.eligibleDays).toBe(20);
-    expect(s.requiredPoints).toBe(20 * 40); // 20 × 40% = 8 days exactly
+    expect(s.requiredPoints).toBe(20 * 40 * 2); // 20 × 40% = 8 days exactly
   });
 
   it("office days count toward percent", () => {
@@ -860,7 +862,7 @@ describe("aggregateMonths", () => {
   it("sums weighted eligible days at the default rate", () => {
     expect(aggregateMonths(AUG_SEP, {}, [], [])).toEqual({
       officeDays: 0,
-      weightedEligible: (21 + 22) * 40,
+      weightedEligible: (21 + 22) * 40 * 2,
     });
   });
 
@@ -870,7 +872,7 @@ describe("aggregateMonths", () => {
     ];
     // August falls outside the period and keeps the 40% default.
     expect(aggregateMonths(AUG_SEP, {}, periods, []).weightedEligible).toBe(
-      21 * 40 + 22 * 60
+      (21 * 40 + 22 * 60) * 2
     );
   });
 
@@ -891,7 +893,7 @@ describe("aggregateMonths", () => {
     };
     // August keeps 19 of its 21 weekdays, September 21 of its 22.
     expect(aggregateMonths(AUG_SEP, entries, [], []).weightedEligible).toBe(
-      19 * 40 + 21 * 40
+      (19 * 40 + 21 * 40) * 2
     );
   });
 
@@ -904,7 +906,7 @@ describe("aggregateMonths", () => {
     const entries: Entries = { "2026-08-03": "office" };
     expect(aggregateMonths(AUG_SEP, entries, [], mandates)).toEqual({
       officeDays: 0,
-      weightedEligible: 22 * 40,
+      weightedEligible: 22 * 40 * 2,
     });
   });
 
@@ -944,10 +946,10 @@ describe("fyWindowStart", () => {
 });
 
 describe("computeFyStats", () => {
-  // Aug + Sep 2026 fully eligible at 40%: (21 + 22) * 40 = 1720 percent-points.
+  // Aug + Sep 2026 fully eligible at 40%: (21 + 22) * 40 * 2 = 3440 points.
   const PRIOR_AUG_SEP: MonthsAggregate = {
     officeDays: 23,
-    weightedEligible: 1720,
+    weightedEligible: 3440,
   };
 
   // Six office days in Oct 2026, all weekdays.
@@ -976,22 +978,22 @@ describe("computeFyStats", () => {
   it("keeps the FY total un-rounded, never summing per-month round-ups", () => {
     const october = computeMonthStats(2026, 10, OCT_OFFICE, 40);
     const fy = computeFyStats("2026-10", baseline(PRIOR_AUG_SEP), october);
-    // 1720 + 22*40 = 2600 percent-points -> exactly 26 days, held as points.
-    expect(fy.cumulativeRequiredPoints).toBe(2600);
+    // 3440 + 22*40*2 = 5200 points -> exactly 26 days, held as points.
+    expect(fy.cumulativeRequiredPoints).toBe(5200);
     // Summing monthly ceils would owe 27: ceil(8.4)+ceil(8.8)+ceil(8.8).
     const monthlySum =
       Math.ceil((21 * 40) / 100) +
       Math.ceil((22 * 40) / 100) +
       Math.ceil((22 * 40) / 100);
     expect(monthlySum).toBe(27);
-    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * 100);
+    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * POINTS_PER_DAY);
   });
 
   it("adds the displayed month's office days to the prior window", () => {
     const october = computeMonthStats(2026, 10, OCT_OFFICE, 40);
     const fy = computeFyStats("2026-10", baseline(PRIOR_AUG_SEP), october);
     expect(fy.cumulativeOffice).toBe(29);
-    expect(fy.balancePoints).toBe(300);
+    expect(fy.balancePoints).toBe(600);
     expect(fy.remainingNeededPoints).toBe(0);
     expect(fy.fy).toBe(2027);
   });
@@ -1000,28 +1002,28 @@ describe("computeFyStats", () => {
     const october = computeMonthStats(2026, 10, OCT_OFFICE, 40);
     const fy = computeFyStats(
       "2026-10",
-      baseline({ officeDays: 5, weightedEligible: 1720 }),
+      baseline({ officeDays: 5, weightedEligible: 3440 }),
       october
     );
     expect(fy.cumulativeOffice).toBe(11);
-    expect(fy.cumulativeRequiredPoints).toBe(2600);
-    expect(fy.balancePoints).toBe(-1500);
-    expect(fy.remainingNeededPoints).toBe(1500);
+    expect(fy.cumulativeRequiredPoints).toBe(5200);
+    expect(fy.balancePoints).toBe(-3000);
+    expect(fy.remainingNeededPoints).toBe(3000);
   });
 
   it("banks the fraction a whole month worked from home leaves over", () => {
     // 11 required against 20 stamped through June: 9 days banked.
-    const prior: MonthsAggregate = { officeDays: 20, weightedEligible: 1100 };
+    const prior: MonthsAggregate = { officeDays: 20, weightedEligible: 2200 };
     // Jul 2027 has 22 weekdays and nothing stamped.
     const july = computeMonthStats(2027, 7, {}, 40);
     const fy = computeFyStats("2027-07", baseline(prior), july);
     expect(formatDays(july.requiredPoints)).toBe("8.8"); // the month alone asks for 8.8
-    // 1100 + 880, never ceil'd up to 20.
-    expect(fy.cumulativeRequiredPoints).toBe(1980);
+    // 2200 + 1760, never ceil'd up to 20.
+    expect(fy.cumulativeRequiredPoints).toBe(3960);
     expect(fy.cumulativeOffice).toBe(20);
     // The old ceil called this exactly level. The year really owes 19.8, so the
     // twentieth stamp is a 0.2 surplus, and the FY is where it is credited.
-    expect(fy.balancePoints).toBe(20);
+    expect(fy.balancePoints).toBe(40);
     expect(fy.remainingNeededPoints).toBe(0);
     expect(fy.isFinalMonth).toBe(true);
   });
@@ -1042,13 +1044,13 @@ describe("computeFyStats", () => {
     const july = computeMonthStats(2027, 7, {}, 40);
     const fy = computeFyStats(
       "2027-07",
-      baseline({ officeDays: 14, weightedEligible: 1100 }),
+      baseline({ officeDays: 14, weightedEligible: 2200 }),
       july
     );
     expect(fy.isFinalMonth).toBe(true);
-    expect(fy.cumulativeRequiredPoints).toBe(1980);
-    expect(fy.balancePoints).toBe(-580);
-    expect(fy.remainingNeededPoints).toBe(580);
+    expect(fy.cumulativeRequiredPoints).toBe(3960);
+    expect(fy.balancePoints).toBe(-1160);
+    expect(fy.remainingNeededPoints).toBe(1160);
   });
 
   it("flags a partial window when tracking began mid-year", () => {
@@ -1088,34 +1090,34 @@ describe("computeFyStats", () => {
     const july = computeMonthStats(2027, 7, {}, 0); // 0% — contributes nothing
     const at104 = computeFyStats(
       "2027-07",
-      baseline({ officeDays: 104, weightedEligible: 10440 }),
+      baseline({ officeDays: 104, weightedEligible: 20880 }),
       july
     );
     const at105 = computeFyStats(
       "2027-07",
-      baseline({ officeDays: 105, weightedEligible: 10440 }),
+      baseline({ officeDays: 105, weightedEligible: 20880 }),
       july
     );
-    expect(at104.remainingNeededPoints).toBe(40); // 0.4 short
+    expect(at104.remainingNeededPoints).toBe(80); // 0.4 short
     expect(at105.remainingNeededPoints).toBe(0);
-    expect(at105.balancePoints).toBe(60); // 0.6 banked, where ceil reported 0
+    expect(at105.balancePoints).toBe(120); // 0.6 banked, where ceil reported 0
   });
 
   it("agrees with the old ceil on whether the year is owed, at every count", () => {
     // The property the whole change rests on: for an integer day count,
-    // `office × 100 ≥ P` is exactly `office ≥ ceil(P / 100)`. Swept across a
+    // `office × 200 ≥ P` is exactly `office ≥ ceil(P / 200)`. Swept across a
     // whole requirement and two fractional ones, and either side of each, so
     // it is asserted rather than argued — this is what keeps owedForYear's
     // colour muting in stats.tsx unchanged.
     const july = computeMonthStats(2027, 7, {}, 0); // 0% — contributes nothing
-    for (const weightedEligible of [10400, 10440, 10499]) {
+    for (const weightedEligible of [20800, 20880, 20998]) {
       for (let officeDays = 100; officeDays <= 110; officeDays++) {
         const fy = computeFyStats(
           "2027-07",
           baseline({ officeDays, weightedEligible }),
           july
         );
-        const oldCeilSaidOwed = officeDays < Math.ceil(weightedEligible / 100);
+        const oldCeilSaidOwed = officeDays < Math.ceil(weightedEligible / POINTS_PER_DAY);
         expect(fy.remainingNeededPoints > 0).toBe(oldCeilSaidOwed);
       }
     }
@@ -1127,11 +1129,11 @@ describe("computeFyStats", () => {
     const september = computeMonthStats(2026, 9, {}, 0); // 0% — contributes nothing
     const fy = computeFyStats(
       "2026-09",
-      baseline({ officeDays: 5, weightedEligible: 520 }),
+      baseline({ officeDays: 5, weightedEligible: 1040 }),
       september
     );
-    expect(fy.cumulativeRequiredPoints).toBe(520);
-    expect(fy.balancePoints).toBe(-20);
+    expect(fy.cumulativeRequiredPoints).toBe(1040);
+    expect(fy.balancePoints).toBe(-40);
     expect(formatDays(fy.remainingNeededPoints)).toBe("0.2");
   });
 });
@@ -1148,8 +1150,8 @@ function stats(overrides: Partial<FyStats> = {}): FyStats {
     isPartialWindow: false,
     isFinalMonth: false,
     cumulativeOffice: 29,
-    cumulativeRequiredPoints: 2600,
-    balancePoints: 300,
+    cumulativeRequiredPoints: 5200,
+    balancePoints: 600,
     remainingNeededPoints: 0,
     ...overrides,
   };
@@ -1163,8 +1165,8 @@ function month(remainingDays: number): MonthStats {
   return {
     eligibleDays: 22,
     officeDays: 11 - remainingDays,
-    requiredPoints: 1100,
-    remainingPoints: remainingDays * 100,
+    requiredPoints: 2200,
+    remainingPoints: remainingDays * POINTS_PER_DAY,
     targetPercent: 50,
     achievedPercent: 0,
     mandatedDays: 0,
@@ -1180,8 +1182,8 @@ function partDayMonth(): MonthStats {
   return {
     eligibleDays: 13,
     officeDays: 5,
-    requiredPoints: 520,
-    remainingPoints: 20,
+    requiredPoints: 1040,
+    remainingPoints: 40,
     targetPercent: 40,
     achievedPercent: 38,
     mandatedDays: 6,
@@ -1211,7 +1213,7 @@ describe("fyVerdict", () => {
         stats({
           cumulativeRequiredPoints: 0,
           cumulativeOffice: 3,
-          balancePoints: 300,
+          balancePoints: 600,
         }),
         month(0)
       )
@@ -1230,9 +1232,9 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: 20,
+          balancePoints: 40,
           cumulativeOffice: 20,
-          cumulativeRequiredPoints: 1980,
+          cumulativeRequiredPoints: 3960,
           isFinalMonth: true,
         }),
         month(0)
@@ -1284,7 +1286,7 @@ describe("fyVerdict", () => {
   it("reports a shortfall against the whole year in July", () => {
     expect(
       fyVerdict(
-        stats({ balancePoints: -200, isFinalMonth: true, cumulativeOffice: 24 }),
+        stats({ balancePoints: -400, isFinalMonth: true, cumulativeOffice: 24 }),
         month(0)
       )
     ).toBe("2 office days short of FY2027's full year.");
@@ -1302,9 +1304,9 @@ describe("fyVerdict", () => {
         windowStartMonth: "2030-08",
         isFinalMonth: true,
         cumulativeOffice: 0,
-        cumulativeRequiredPoints: 10300,
-        balancePoints: -10300,
-        remainingNeededPoints: 10300,
+        cumulativeRequiredPoints: 20600,
+        balancePoints: -20600,
+        remainingNeededPoints: 20600,
       }),
       month(9)
     );
@@ -1316,9 +1318,9 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: -200,
+          balancePoints: -400,
           cumulativeOffice: 24,
-          remainingNeededPoints: 200,
+          remainingNeededPoints: 400,
         }),
         month(2)
       )
@@ -1335,7 +1337,7 @@ describe("fyVerdict", () => {
         stats({
           ...partial,
           isFinalMonth: true,
-          balancePoints: -200,
+          balancePoints: -400,
           cumulativeOffice: 24,
         }),
         month(0)
@@ -1363,7 +1365,7 @@ describe("fyVerdict", () => {
     );
     expect(
       fyVerdict(
-        stats({ ...partial, balancePoints: -200, cumulativeOffice: 24 }),
+        stats({ ...partial, balancePoints: -400, cumulativeOffice: 24 }),
         month(2)
       )
     ).toBe("2 more office days needed to be level.");
@@ -1371,14 +1373,14 @@ describe("fyVerdict", () => {
 
   it("uses singular forms for one day", () => {
     expect(
-      fyVerdict(stats({ balancePoints: 100, cumulativeOffice: 27 }), month(1))
+      fyVerdict(stats({ balancePoints: 200, cumulativeOffice: 27 }), month(1))
     ).toBe("1 day ahead — this month's 1 remaining day is covered.");
     expect(
       fyVerdict(
         stats({
-          balancePoints: -100,
+          balancePoints: -200,
           cumulativeOffice: 25,
-          remainingNeededPoints: 100,
+          remainingNeededPoints: 200,
         }),
         month(1)
       )
@@ -1386,9 +1388,9 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: -100,
+          balancePoints: -200,
           cumulativeOffice: 25,
-          remainingNeededPoints: 100,
+          remainingNeededPoints: 200,
           isFinalMonth: true,
         }),
         month(1)
@@ -1417,10 +1419,10 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: -20,
+          balancePoints: -40,
           cumulativeOffice: 5,
-          cumulativeRequiredPoints: 520,
-          remainingNeededPoints: 20,
+          cumulativeRequiredPoints: 1040,
+          remainingNeededPoints: 40,
         }),
         month(0)
       )
@@ -1432,9 +1434,9 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: 20,
+          balancePoints: 40,
           cumulativeOffice: 20,
-          cumulativeRequiredPoints: 1980,
+          cumulativeRequiredPoints: 3960,
         }),
         month(0)
       )
@@ -1443,13 +1445,13 @@ describe("fyVerdict", () => {
 
   it("counts a multi-day fraction in the plural", () => {
     // dayCount is private, so its singular rule is asserted through the copy.
-    // 250 points is 2.5 days — plural, like 20, where only 100 is singular.
+    // 500 points is 2.5 days — plural, like 40, where only 200 is singular.
     expect(
       fyVerdict(
         stats({
-          balancePoints: 250,
+          balancePoints: 500,
           cumulativeOffice: 12,
-          cumulativeRequiredPoints: 950,
+          cumulativeRequiredPoints: 1900,
         }),
         month(0)
       )
@@ -1460,10 +1462,10 @@ describe("fyVerdict", () => {
     expect(
       fyVerdict(
         stats({
-          balancePoints: -40,
+          balancePoints: -80,
           cumulativeOffice: 104,
-          cumulativeRequiredPoints: 10440,
-          remainingNeededPoints: 40,
+          cumulativeRequiredPoints: 20880,
+          remainingNeededPoints: 80,
           isFinalMonth: true,
         }),
         month(0)
@@ -1477,9 +1479,9 @@ describe("fyCarryNote", () => {
     expect(
       fyCarryNote(
         stats({
-          balancePoints: -200,
+          balancePoints: -400,
           cumulativeOffice: 24,
-          remainingNeededPoints: 200,
+          remainingNeededPoints: 400,
         }),
         month(0)
       )
@@ -1496,10 +1498,10 @@ describe("fyCarryNote", () => {
     expect(
       fyCarryNote(
         stats({
-          balancePoints: -20,
+          balancePoints: -40,
           cumulativeOffice: 5,
-          cumulativeRequiredPoints: 520,
-          remainingNeededPoints: 20,
+          cumulativeRequiredPoints: 1040,
+          remainingNeededPoints: 40,
         }),
         partDayMonth()
       )
@@ -1511,10 +1513,10 @@ describe("fyCarryNote", () => {
   it("says July has no later month to settle against", () => {
     const note = fyCarryNote(
       stats({
-        balancePoints: -20,
+        balancePoints: -40,
         cumulativeOffice: 5,
-        cumulativeRequiredPoints: 520,
-        remainingNeededPoints: 20,
+        cumulativeRequiredPoints: 1040,
+        remainingNeededPoints: 40,
         isFinalMonth: true,
       }),
       partDayMonth()
@@ -1532,9 +1534,9 @@ describe("fyCarryNote", () => {
     expect(
       fyCarryNote(
         stats({
-          balancePoints: -200,
+          balancePoints: -400,
           cumulativeOffice: 24,
-          remainingNeededPoints: 200,
+          remainingNeededPoints: 400,
         }),
         month(2)
       )
@@ -1547,9 +1549,9 @@ describe("fyCarryNote", () => {
     expect(
       fyCarryNote(
         stats({
-          balancePoints: -100,
+          balancePoints: -200,
           cumulativeOffice: 25,
-          remainingNeededPoints: 100,
+          remainingNeededPoints: 200,
         }),
         month(1)
       )
@@ -1565,11 +1567,11 @@ describe("fyCarryNote", () => {
     // exactly" — reachable only when isFinalMonth is true, and those are
     // exactly the two a rewording would most plausibly touch first.
     for (const isFinalMonth of [false, true]) {
-      for (const balancePoints of [-100, 0, 100]) {
+      for (const balancePoints of [-200, 0, 200]) {
         const fy = stats({
           isFinalMonth,
           balancePoints,
-          cumulativeOffice: 26 + balancePoints / 100,
+          cumulativeOffice: 26 + balancePoints / POINTS_PER_DAY,
           remainingNeededPoints: Math.max(0, -balancePoints),
         });
         expect(fyVerdict(fy, partDayMonth()).includes("covered")).toBe(
@@ -1585,10 +1587,10 @@ describe("fyCarryNote", () => {
     // short. This note names no such claim, so it needs no qualifier.
     const note = fyCarryNote(
       stats({
-        balancePoints: -20,
+        balancePoints: -40,
         cumulativeOffice: 5,
-        cumulativeRequiredPoints: 520,
-        remainingNeededPoints: 20,
+        cumulativeRequiredPoints: 1040,
+        remainingNeededPoints: 40,
         isPartialWindow: true,
         windowStartMonth: "2027-06",
       }),
@@ -1601,9 +1603,9 @@ describe("fyCarryNote", () => {
     expect(
       fyCarryNote(
         stats({
-          balancePoints: -200,
+          balancePoints: -400,
           cumulativeOffice: 24,
-          remainingNeededPoints: 200,
+          remainingNeededPoints: 400,
           isFinalMonth: true,
         }),
         month(2)
@@ -1637,9 +1639,9 @@ describe("fyFillPercent", () => {
       fyFillPercent(
         stats({
           cumulativeOffice: 4,
-          cumulativeRequiredPoints: 520,
-          balancePoints: -120,
-          remainingNeededPoints: 120,
+          cumulativeRequiredPoints: 1040,
+          balancePoints: -240,
+          remainingNeededPoints: 240,
         })
       )
     ).toBe(76);
@@ -1652,8 +1654,8 @@ describe("fyFillPercent", () => {
       fyFillPercent(
         stats({
           cumulativeOffice: 20,
-          cumulativeRequiredPoints: 1980,
-          balancePoints: 20,
+          cumulativeRequiredPoints: 3960,
+          balancePoints: 40,
         })
       )
     ).toBe(100);
@@ -1664,13 +1666,13 @@ describe("fyFillPercent", () => {
     // saying days are still owed. Swept across a whole requirement and two
     // fractional ones — the whole case is where the comparison flips from > to
     // >=, and a single fixture cannot reach it.
-    for (const points of [10400, 10440, 10499]) {
+    for (const points of [20800, 20880, 20998]) {
       for (let officeDays = 100; officeDays <= 110; officeDays++) {
         const fy = stats({
           cumulativeOffice: officeDays,
           cumulativeRequiredPoints: points,
-          balancePoints: officeDays * 100 - points,
-          remainingNeededPoints: Math.max(0, points - officeDays * 100),
+          balancePoints: officeDays * POINTS_PER_DAY - points,
+          remainingNeededPoints: Math.max(0, points - officeDays * POINTS_PER_DAY),
         });
         expect(fyFillPercent(fy) === 100).toBe(fy.remainingNeededPoints === 0);
       }
@@ -1680,40 +1682,46 @@ describe("fyFillPercent", () => {
 
 describe("formatDays", () => {
   it("renders a one-decimal requirement", () => {
-    expect(formatDays(520)).toBe("5.2"); // 13 eligible at 40%
+    expect(formatDays(1040)).toBe("5.2"); // 13 eligible at 40%
   });
 
   it("renders a whole requirement without a decimal point", () => {
-    expect(formatDays(800)).toBe("8");
-    expect(formatDays(100)).toBe("1");
+    expect(formatDays(1600)).toBe("8");
+    expect(formatDays(200)).toBe("1");
     expect(formatDays(0)).toBe("0");
   });
 
   it("keeps a second decimal when the percentage produces one", () => {
-    expect(formatDays(429)).toBe("4.29"); // 13 eligible at 33%
-    expect(formatDays(405)).toBe("4.05"); // leading zero in the fraction
+    expect(formatDays(858)).toBe("4.29"); // 13 eligible at 33%
+    expect(formatDays(810)).toBe("4.05"); // leading zero in the fraction
   });
 
   it("renders a fraction below one day", () => {
-    expect(formatDays(80)).toBe("0.8");
+    expect(formatDays(160)).toBe("0.8");
   });
 
   it("trims only the trailing zero, not a significant one", () => {
-    expect(formatDays(440)).toBe("4.4");
-    expect(formatDays(404)).toBe("4.04");
+    expect(formatDays(880)).toBe("4.4");
+    expect(formatDays(808)).toBe("4.04");
   });
 
   // FY-scale callers pass four-digit points, so the whole part is not always
   // one digit. Catches any implementation that slices at a fixed width.
   it("renders a multi-digit whole part", () => {
-    expect(formatDays(1005)).toBe("10.05");
-    expect(formatDays(2600)).toBe("26");
+    expect(formatDays(2010)).toBe("10.05");
+    expect(formatDays(5200)).toBe("26");
+  });
+
+  it("prints a half-percent fraction exactly, to three places", () => {
+    expect(formatDays(35)).toBe("0.175"); // one half-day at 35%
+    expect(formatDays(235)).toBe("1.175");
+    expect(formatDays(1)).toBe("0.005"); // never rounds a remainder to "0"
   });
 });
 
 // The employer's own worked example, from the Aug 2026 RTO email:
 // 21 weekdays − 2 holidays − 6 mandated = 13 eligible; 13 × 40% = 5.2.
-describe("computeMonthStats in percent-points", () => {
+describe("computeMonthStats in points", () => {
   const mandate: WfhMandate[] = [
     // Wed–19 Aug: 6 weekdays, and clear of both holidays below — a mandate
     // that swallowed the 21st would make it one mandated day, not one of each.
@@ -1727,7 +1735,7 @@ describe("computeMonthStats in percent-points", () => {
   it("does not round the month up", () => {
     const s = computeMonthStats(2026, 8, holidays, 40, mandate);
     expect(s.eligibleDays).toBe(13);
-    expect(s.requiredPoints).toBe(520);
+    expect(s.requiredPoints).toBe(1040);
     expect(formatDays(s.requiredPoints)).toBe("5.2");
   });
 
@@ -1742,7 +1750,7 @@ describe("computeMonthStats in percent-points", () => {
     };
     const s = computeMonthStats(2026, 8, entries, 40, mandate);
     expect(s.officeDays).toBe(5);
-    expect(s.remainingPoints).toBe(20); // 520 − 500
+    expect(s.remainingPoints).toBe(40); // 1040 − 1000
     expect(formatDays(s.remainingPoints)).toBe("0.2");
   });
 
@@ -1777,7 +1785,7 @@ describe("computeMonthStats in percent-points", () => {
 
 describe("monthMeter", () => {
   // Aug 2026: 21 weekdays − 6 mandated (Wed 12 – Wed 19) − 2 holidays = 13
-  // eligible, and 13 × 40% = 520 points = 5.2 days. The fractional requirement
+  // eligible, and 13 × 40% = 1040 points = 5.2 days. The fractional requirement
   // the rings have to draw.
   const mandate: WfhMandate[] = [
     { startDate: "2026-08-12", endDate: "2026-08-19" },
@@ -1818,7 +1826,7 @@ describe("monthMeter", () => {
 
   it("rounds a fractional requirement up into whole rings", () => {
     const s = august(5);
-    expect(s.requiredPoints).toBe(520);
+    expect(s.requiredPoints).toBe(1040);
     // 5.2 days needs six rings drawn; the sixth is worth 0.2 of one.
     expect(monthMeter(s)).toEqual({
       slots: 6,
@@ -1860,10 +1868,10 @@ describe("monthMeter", () => {
   });
 
   it("draws no partial ring when the requirement is whole", () => {
-    // Jan 2026 has 22 weekdays; 2 on leave leaves 20, and 20 × 40% = 800
+    // Jan 2026 has 22 weekdays; 2 on leave leaves 20, and 20 × 40% = 1600
     // points = exactly 8 days, so there is no remainder to draw short.
     const s = january(20);
-    expect(s.requiredPoints).toBe(800);
+    expect(s.requiredPoints).toBe(1600);
     expect(monthMeter(s)).toEqual({
       slots: 8,
       partialSlot: 0,
@@ -1874,9 +1882,9 @@ describe("monthMeter", () => {
   });
 
   it("draws one part-worth ring for a requirement below a day", () => {
-    // 2 eligible days × 40% = 80 points = 0.8 of a day.
+    // 2 eligible days × 40% = 160 points = 0.8 of a day.
     const s = january(2);
-    expect(s.requiredPoints).toBe(80);
+    expect(s.requiredPoints).toBe(160);
     expect(monthMeter(s)).toEqual({
       slots: 1,
       partialSlot: 80,
@@ -1951,7 +1959,7 @@ describe("monthMeter covered rings", () => {
       eligibleDays: 22,
       officeDays,
       requiredPoints,
-      remainingPoints: Math.max(0, requiredPoints - officeDays * 100),
+      remainingPoints: Math.max(0, requiredPoints - officeDays * POINTS_PER_DAY),
       targetPercent: 40,
       achievedPercent: 0,
       mandatedDays: 0,
@@ -1964,14 +1972,14 @@ describe("monthMeter covered rings", () => {
   // stay level, never floor(surplus) — that would leave a 0.8 surplus unable
   // to cover a 0.8 ring.
   it.each([
-    [80, 1], // 800 still needed → 8 stamps
-    [140, 1], // 740 → 8
-    [200, 2], // 680 → 7
-    [20, 0], // 860 → 9
-    [1000, 9], // the surplus outsizes the month
+    [160, 1], // 1600 still needed → 8 stamps
+    [280, 1], // 1480 → 8
+    [400, 2], // 1360 → 7
+    [40, 0], // 1720 → 9
+    [2000, 9], // the surplus outsizes the month
     [0, 0], // level coming in
   ])("a prior balance of %i points covers %i of 8.8's nine rings", (prior, covered) => {
-    expect(monthMeter(owing(880), prior)).toEqual({
+    expect(monthMeter(owing(1760), prior)).toEqual({
       slots: 9,
       partialSlot: 80,
       filled: 0,
@@ -1981,13 +1989,13 @@ describe("monthMeter covered rings", () => {
   });
 
   it("never reports a negative count for a prior deficit", () => {
-    // 3 days behind: 1180 still needed is twelve stamps against nine rings.
+    // 3 days behind: 2360 still needed is twelve stamps against nine rings.
     // The deficit adds no rings and covers none.
-    expect(monthMeter(owing(880), -300).covered).toBe(0);
+    expect(monthMeter(owing(1760), -600).covered).toBe(0);
   });
 
   it("covers nothing when the month asks for nothing", () => {
-    expect(monthMeter(owing(0), 500)).toEqual({
+    expect(monthMeter(owing(0), 1000)).toEqual({
       slots: 0,
       partialSlot: 0,
       filled: 0,
@@ -2000,15 +2008,15 @@ describe("monthMeter covered rings", () => {
   // the rings complete exactly when the year stops owing — which is when
   // MonthBlock's owedForYear greys this month's "to go".
   it("completes the row exactly when the year is level or ahead", () => {
-    for (const required of [0, 80, 520, 800, 880, 1100]) {
-      for (const prior of [0, 20, 80, 100, 140, 200, 520, 1000]) {
+    for (const required of [0, 160, 1040, 1600, 1760, 2200]) {
+      for (const prior of [0, 40, 160, 200, 280, 400, 1040, 2000]) {
         for (let office = 0; office <= 12; office++) {
           const month = owing(required, office);
           const fy = computeFyStats(
             "2026-10",
             {
               windowStartMonth: "2026-08",
-              prior: { officeDays: 20, weightedEligible: 2000 - prior },
+              prior: { officeDays: 20, weightedEligible: 4000 - prior },
             },
             month
           );
@@ -2024,7 +2032,7 @@ describe("monthMeter covered rings", () => {
 
 describe("priorBalancePoints", () => {
   it("recovers the balance of the months before the displayed one", () => {
-    // Oct 2026 has 22 weekdays; with 4 stamps against 22 × 40% = 880 points.
+    // Oct 2026 has 22 weekdays; with 4 stamps against 22 × 40% = 1760 points.
     const october = computeMonthStats(
       2026,
       10,
@@ -2036,14 +2044,14 @@ describe("priorBalancePoints", () => {
       },
       40
     );
-    const prior: MonthsAggregate = { officeDays: 23, weightedEligible: 1720 };
+    const prior: MonthsAggregate = { officeDays: 23, weightedEligible: 3440 };
     const fy = computeFyStats(
       "2026-10",
       { windowStartMonth: "2026-08", prior },
       october
     );
-    // 23 × 100 − 1720 = 580: Aug–Sep banked 5.8 days.
-    expect(priorBalancePoints(fy, october)).toBe(580);
+    // 23 × 200 − 3440 = 1160: Aug–Sep banked 5.8 days.
+    expect(priorBalancePoints(fy, october)).toBe(1160);
   });
 
   it("stays fixed as the displayed month is stamped", () => {
@@ -2057,11 +2065,11 @@ describe("priorBalancePoints", () => {
         "2026-10",
         {
           windowStartMonth: "2026-08",
-          prior: { officeDays: 23, weightedEligible: 1720 },
+          prior: { officeDays: 23, weightedEligible: 3440 },
         },
         month
       );
-      expect(priorBalancePoints(fy, month)).toBe(580);
+      expect(priorBalancePoints(fy, month)).toBe(1160);
     }
   });
 
@@ -2071,11 +2079,11 @@ describe("priorBalancePoints", () => {
       "2026-10",
       {
         windowStartMonth: "2026-08",
-        prior: { officeDays: 15, weightedEligible: 1720 },
+        prior: { officeDays: 15, weightedEligible: 3440 },
       },
       october
     );
-    expect(priorBalancePoints(fy, october)).toBe(-220);
+    expect(priorBalancePoints(fy, october)).toBe(-440);
   });
 });
 
@@ -2122,28 +2130,28 @@ describe("the financial year sums fractional months without rounding", () => {
   }
 
   it("sums two fractional months' points exactly, never per-month ceils", () => {
-    // Two months of 5.2 sum to 10.4 points exactly. Summing per-month ceils
+    // Two months of 5.2 sum to 10.4 days exactly. Summing per-month ceils
     // instead would report 12 — two ceil(5.2)s — which this asserts against.
-    const eligible = 13; // 13 × 40% = 520 points = 5.2 days
-    const prior: MonthsAggregate = { officeDays: 0, weightedEligible: 520 };
+    const eligible = 13; // 13 × 40% = 1040 points = 5.2 days
+    const prior: MonthsAggregate = { officeDays: 0, weightedEligible: 1040 };
     const month = computeMonthStats(2026, 1, januaryLeaveTo(eligible), 40);
     const fy = computeFyStats("2026-01", baseline(prior), month);
 
-    expect(month.requiredPoints).toBe(520);
+    expect(month.requiredPoints).toBe(1040);
     expect(formatDays(month.requiredPoints)).toBe("5.2"); // the month does not round
-    // 520 + 520, exactly 10.4 days.
-    expect(fy.cumulativeRequiredPoints).toBe(1040);
+    // 1040 + 1040, exactly 10.4 days.
+    expect(fy.cumulativeRequiredPoints).toBe(2080);
 
-    const monthlySum = 2 * Math.ceil(520 / 100);
+    const monthlySum = 2 * Math.ceil(1040 / POINTS_PER_DAY);
     expect(monthlySum).toBe(12);
-    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * 100);
+    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * POINTS_PER_DAY);
   });
 
   it("derives the displayed month's contribution from its points", () => {
     const prior: MonthsAggregate = { officeDays: 0, weightedEligible: 0 };
     const month = computeMonthStats(2026, 1, {}, 40);
     const fy = computeFyStats("2026-01", baseline(prior), month);
-    expect(fy.cumulativeRequiredPoints).toBe(880); // 22 × 40%, one month only
+    expect(fy.cumulativeRequiredPoints).toBe(1760); // 22 × 40%, one month only
   });
 });
 
@@ -2158,7 +2166,7 @@ describe("the FY roll-up across a rate change", () => {
 
   it("sums the year's total across months resolved at different rates", () => {
     const prior = aggregateMonths(["2026-08", "2026-09"], {}, periods, []);
-    expect(prior.weightedEligible).toBe(21 * 40 + 22 * 60); // 840 + 1320
+    expect(prior.weightedEligible).toBe((21 * 40 + 22 * 60) * 2); // 1680 + 2640
 
     // The page resolves the displayed month the same way aggregateMonths
     // resolves the ones behind it — the rate change has to survive both.
@@ -2169,15 +2177,15 @@ describe("the FY roll-up across a rate change", () => {
       resolvePercent("2026-10", periods)
     );
     expect(october.targetPercent).toBe(60);
-    expect(october.requiredPoints).toBe(1320); // 22 × 60%
+    expect(october.requiredPoints).toBe(2640); // 22 × 60%
 
     const fy = computeFyStats(
       "2026-10",
       { windowStartMonth: "2026-08", prior },
       october
     );
-    // 840 + 1320 + 1320 = 3480 points = 34.8 days, held exactly.
-    expect(fy.cumulativeRequiredPoints).toBe(3480);
+    // 1680 + 2640 + 2640 = 6960 points = 34.8 days, held exactly.
+    expect(fy.cumulativeRequiredPoints).toBe(6960);
 
     // The claim the design rests on: rounding each month first would cost two
     // whole office days over three months, and twelve months compound it.
@@ -2186,7 +2194,7 @@ describe("the FY roll-up across a rate change", () => {
       Math.ceil((22 * 60) / 100) + // ceil(13.2) = 14
       Math.ceil((22 * 60) / 100); // ceil(13.2) = 14
     expect(monthlySum).toBe(37);
-    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * 100);
+    expect(fy.cumulativeRequiredPoints).toBeLessThan(monthlySum * POINTS_PER_DAY);
   });
 });
 
@@ -2209,7 +2217,7 @@ describe("the year agrees with the month on a fractional debt", () => {
     const august = computeMonthStats(2026, 8, OFFICE, 40);
     expect(august.eligibleDays).toBe(21); // every weekday in Aug 2026
     expect(august.officeDays).toBe(8);
-    expect(august.requiredPoints).toBe(840); // 21 × 40% = 8.4 days
+    expect(august.requiredPoints).toBe(1680); // 21 × 40% = 8.4 days
 
     const fy = computeFyStats(
       "2026-08",
@@ -2223,10 +2231,10 @@ describe("the year agrees with the month on a fractional debt", () => {
     // The month and the year now state the same exact debt, 0.4 of a day:
     // neither rounds (ADR 0007). The old design had the year round up where
     // the month did not; that asymmetry is gone, on purpose.
-    expect(august.remainingPoints).toBe(40);
+    expect(august.remainingPoints).toBe(80);
     expect(formatDays(august.remainingPoints)).toBe("0.4");
-    expect(fy.cumulativeRequiredPoints).toBe(840);
-    expect(fy.balancePoints).toBe(-40);
+    expect(fy.cumulativeRequiredPoints).toBe(1680);
+    expect(fy.balancePoints).toBe(-80);
     expect(fyVerdict(fy, august)).toBe(
       "0.4 more office days needed to be level."
     );
@@ -2238,7 +2246,7 @@ describe("training days", () => {
     const s = computeMonthStats(2026, 1, { "2026-01-05": "training" });
     expect(s.eligibleDays).toBe(21); // 22 weekdays − 1
     expect(s.officeDays).toBe(0);
-    expect(s.requiredPoints).toBe(840);
+    expect(s.requiredPoints).toBe(1680);
   });
 
   it("is not eligible", () => {
@@ -2331,10 +2339,11 @@ describe("applyMark", () => {
     null,
     "office",
     "leave",
+    "half_leave",
     "holiday",
     "training",
   ];
-  const marks: DayStatus[] = ["office", "leave", "holiday", "training"];
+  const marks: DayStatus[] = ["office", "leave", "half_leave", "holiday", "training"];
 
   it("leaves every day unchanged when no mark is selected", () => {
     for (const current of statuses) {
@@ -2373,6 +2382,7 @@ describe("tapHint", () => {
   it("names the status a tap would write", () => {
     expect(tapHint(null, "office")).toBe("Tap to mark office.");
     expect(tapHint("leave", "training")).toBe("Tap to mark training.");
+    expect(tapHint("leave", "half_leave")).toBe("Tap to mark half-day leave.");
   });
 
   it("says clear when the tap would clear", () => {
@@ -2382,5 +2392,95 @@ describe("tapHint", () => {
 
   it("says nothing changes when erasing an empty day", () => {
     expect(tapHint(null, "erase")).toBe("Nothing to erase.");
+  });
+});
+
+// Jan 2026 has 22 weekdays; Tue 6 Jan is a clear weekday.
+describe("half-day leave", () => {
+  const none: WfhMandate[] = [];
+
+  it("weighs half an eligible day", () => {
+    expect(eligibleHalves("2026-01-06", {}, none)).toBe(2);
+    expect(eligibleHalves("2026-01-06", { "2026-01-06": "office" }, none)).toBe(2);
+    expect(
+      eligibleHalves("2026-01-06", { "2026-01-06": "half_leave" }, none)
+    ).toBe(1);
+    expect(eligibleHalves("2026-01-06", { "2026-01-06": "leave" }, none)).toBe(0);
+  });
+
+  it("is still eligible, because half of it is", () => {
+    expect(isEligible("2026-01-06", { "2026-01-06": "half_leave" }, none)).toBe(
+      true
+    );
+  });
+
+  it("removes 0.5 eligible days and 0.2 required days at 40%", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    expect(s.eligibleDays).toBe(21.5);
+    expect(s.requiredPoints).toBe(43 * 40); // 43 half-days × 40
+    expect(formatDays(s.requiredPoints)).toBe("8.6"); // 8.8 − 0.2
+  });
+
+  it("keeps the requirement a whole number of points at an odd target", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" }, 35);
+    expect(Number.isInteger(s.requiredPoints)).toBe(true);
+    expect(s.requiredPoints).toBe(43 * 35);
+    expect(formatDays(s.requiredPoints)).toBe("7.525"); // 21.5 × 35%
+  });
+
+  it("draws the last ring's half-percent share at an odd target", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" }, 35);
+    const m = monthMeter(s);
+    expect(m.slots).toBe(8); // 7.525 rounds up to 8 rings
+    expect(m.partialSlot).toBe(52.5); // 0.525 of the last ring, as a CSS percent
+  });
+
+  it("never counts as office time", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    expect(s.officeDays).toBe(0);
+  });
+
+  it("counts half a day in that week's eligible total", () => {
+    const s = computeMonthStats(2026, 1, { "2026-01-06": "half_leave" });
+    const week = s.weeks.find((w) => w.start === "2026-01-05")!;
+    expect(week.eligibleDays).toBe(4.5);
+  });
+
+  it("contributes nothing inside a mandate", () => {
+    const mandate: WfhMandate[] = [{ startDate: "2026-01-06", endDate: "2026-01-06" }];
+    expect(
+      eligibleHalves("2026-01-06", { "2026-01-06": "half_leave" }, mandate)
+    ).toBe(0);
+    const s = computeMonthStats(
+      2026,
+      1,
+      { "2026-01-06": "half_leave" },
+      40,
+      mandate
+    );
+    expect(s.eligibleDays).toBe(21);
+    expect(s.mandatedDays).toBe(1);
+  });
+
+  it("reports achieved percent and remaining points against a half-day base", () => {
+    const entries: Entries = { "2026-01-06": "half_leave" };
+    for (const d of ["05", "07", "08", "09", "12", "13", "14", "15", "16"]) {
+      entries[`2026-01-${d}`] = "office";
+    }
+    const s = computeMonthStats(2026, 1, entries);
+    expect(s.officeDays).toBe(9);
+    expect(s.achievedPercent).toBe(42); // round(9 / 21.5 × 100)
+    expect(s.remainingPoints).toBe(0); // 1800 stamped against 1720 owed
+  });
+
+  it("sums exactly across months in the financial year", () => {
+    const entries: Entries = {
+      "2026-08-04": "half_leave",
+      "2026-09-08": "half_leave",
+    };
+    const agg = aggregateMonths(["2026-08", "2026-09"], entries, [], []);
+    // Aug 2026 has 21 weekdays, Sep 2026 has 22: (42 − 1 + 44 − 1) half-days × 40
+    expect(agg.weightedEligible).toBe(84 * 40);
+    expect(formatDays(agg.weightedEligible)).toBe("16.8");
   });
 });

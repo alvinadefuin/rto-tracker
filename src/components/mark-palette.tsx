@@ -1,11 +1,16 @@
 import type { Mark } from "@/lib/rto";
 import { MARK_TEXT, MarkIcon } from "@/components/status-icons";
 
-const MARKS: Mark[] = ["office", "leave", "holiday", "training", "erase"];
+const MARKS: Mark[] = ["office", "leave", "half_leave", "holiday", "training", "erase"];
+
+const MARK_ARIA: Partial<Record<Mark, string>> = {
+  half_leave: "Half-day leave",
+};
 
 const MARK_LABEL: Record<Mark, string> = {
   office: "Office",
   leave: "Leave",
+  half_leave: "½ Leave",
   holiday: "Holiday",
   training: "Training",
   erase: "Erase",
@@ -17,6 +22,7 @@ const MARK_LABEL: Record<Mark, string> = {
 const MARK_ACTIVE: Record<Mark, string> = {
   office: "border-stamp bg-stamp/10",
   leave: "border-leave bg-leave/10",
+  half_leave: "border-leave bg-leave/10",
   holiday: "border-holiday bg-holiday/10",
   training: "border-training bg-training/10",
   erase: "border-ink bg-ink/5",
@@ -59,6 +65,7 @@ export function MarkPalette({
             key={mark}
             type="button"
             aria-pressed={on}
+            aria-label={MARK_ARIA[mark]}
             onClick={() => onSelect(on ? null : mark)}
             className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] tracking-widest uppercase text-ink transition-colors ${
               on ? MARK_ACTIVE[mark] : "border-rule bg-paper hover:bg-ink/5"
